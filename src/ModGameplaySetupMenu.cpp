@@ -40,6 +40,7 @@ void FingerSaberSettings::ModGameplaySetupMenu::DidActivate(bool firstActivation
     else{
         modEnabledToggle->set_Value(getModConfig().ModEnabled.GetValue());
         handsOnlyToggle->set_Value(getModConfig().HandMode.GetValue());
+        handRenderingToggle->set_Value(getModConfig().handRendering.GetValue());
     }
 
 }

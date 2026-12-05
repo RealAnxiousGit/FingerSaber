@@ -18,7 +18,6 @@
 #include "GlobalNamespace/ColorManager.hpp"
 
 #include "math.hpp"
-static int handInitCount = 0; // Hands always initialized as pair i.e. twice(even when playing one handed mode)
 
 MAKE_HOOK_MATCH(
     SaberModelController_Init,
@@ -26,14 +25,18 @@ MAKE_HOOK_MATCH(
     void,
     GlobalNamespace::SaberModelController* self,
     UnityEngine::Transform* parent,
-    GlobalNamespace::Saber* saber
+    GlobalNamespace::Saber* saber,
+    UnityEngine::Color trailTintColor,
+    StringW modelName
 ) {
 
     INFO("SaberModelController::Init()");
 
-    SaberModelController_Init(self, parent, saber);
+    SaberModelController_Init(self, parent, saber, trailTintColor, modelName);
 
     // Exiting early if sabers are not players. Needed for multiplayer.
+    if (!parent || !parent->get_parent() || !parent->get_parent()->get_parent())
+        return;
     if (parent->get_parent()->get_parent()->get_name() != "VRGameCore")
         return;
 
@@ -59,30 +62,35 @@ MAKE_HOOK_MATCH(
 
             float pScale = 6.5f;
 
-            handInitCount += 1;
-            // Figured this is safer way to know when both sabers exist, as opposed to assuming which saber is last to get initialized.
-            // (I assume its not always left or right saber that gets initialized last.)
-            if (handInitCount%2 == 0){
+            modManager.handInitCount += 1;
+            // Wait until both sabers exist before scaling/positioning VRGameCore.
+            if (modManager.handInitCount % 2 == 0){
                 auto VRGameCore = UnityEngine::GameObject::Find(("Origin/VRGameCore"));
 
                 if (!VRGameCore) {
-                    INFO("VRGameCore not found");
+                    WARNING("Origin/VRGameCore not found");
+                    return;
+                }
+                if (!modManager.handTrackingObjectsParent) {
+                    WARNING("handTrackingObjectsParent not initialized");
                     return;
                 }
 
-                if(VRGameCore){
-                    modManager.handTrackingObjectsParent->get_transform()->set_position(VRGameCore->get_transform()->get_position());
+                modManager.handTrackingObjectsParent->get_transform()->set_position(VRGameCore->get_transform()->get_position());
 
-                    auto PauseController_go = UnityEngine::GameObject::Find(("PauseController"));
-                    if(PauseController_go) modManager.pauseController = PauseController_go->GetComponent<GlobalNamespace::PauseController*>();
+                auto PauseController_go = UnityEngine::GameObject::Find(("PauseController"));
+                if(PauseController_go) modManager.pauseController = PauseController_go->GetComponent<GlobalNamespace::PauseController*>();
 
-                    if(getModConfig().HandMode.GetValue() == false){
-                        UnityEngine::Vector3 scaler{pScale,pScale,pScale};
+                if(getModConfig().HandMode.GetValue() == false){
+                    UnityEngine::Vector3 scaler{pScale,pScale,pScale};
 
-                        VRGameCore->get_transform()->set_localScale(scaler);
-                        modManager.handTrackingObjectsParent->get_transform()->set_localScale(scaler);
+                    VRGameCore->get_transform()->set_localScale(scaler);
+                    modManager.handTrackingObjectsParent->get_transform()->set_localScale(scaler);
 
-                        auto mainCamera = VRGameCore->Find(("MainCamera"));
+                    auto mainCamera = VRGameCore->Find(("MainCamera"));
+                    if (!mainCamera) {
+                        WARNING("MainCamera not found under VRGameCore");
+                    } else {
                         float headLevel = mainCamera->get_transform()->get_position().y;
                         float platformLevel = headLevel + pScale * getModConfig().PlatformHeightOffsetMeters.GetValue();
                         float platformZOffset = pScale * getModConfig().PlatformDistanceOffsetMeters.GetValue();
@@ -95,10 +103,9 @@ MAKE_HOOK_MATCH(
                         posHands = posHands + UnityEngine::Vector3{0,-platformLevel, platformZOffset};
                         modManager.handTrackingObjectsParent->get_transform()->set_position(posHands);
                     }
-                    // Set handtracking under player so that it is moved properly
-                    // when using NoodleExtension.
-                    modManager.handTrackingObjectsParent->get_transform()->set_parent(VRGameCore->get_transform());
                 }
+                // Parent under VRGameCore so NoodleExtensions moves hand tracking with the player.
+                modManager.handTrackingObjectsParent->get_transform()->set_parent(VRGameCore->get_transform());
             }
         }
     }

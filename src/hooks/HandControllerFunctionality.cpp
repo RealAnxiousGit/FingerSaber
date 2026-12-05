@@ -3,6 +3,8 @@
 
 #include "ModConfig.hpp"
 #include "logging.hpp"
+#include "GlobalNamespace/UnityXRHelper.hpp"
+#include "GlobalNamespace/OVRManager.hpp"
 #include "GlobalNamespace/OVRInput.hpp"
 #include "GlobalNamespace/IVRPlatformHelper.hpp"
 
@@ -16,7 +18,7 @@
 #include "GlobalNamespace/VRControllerTransformOffset.hpp"
 
 #include "GlobalNamespace/IVRPlatformHelper.hpp"
-#include "GlobalNamespace/OculusVRHelper.hpp"
+
 #include "GlobalNamespace/IGamePause.hpp"
 #include "GlobalNamespace/VRControllerTransformOffset.hpp"
 #include "UnityEngine/Time.hpp"
@@ -28,33 +30,20 @@ MAKE_HOOK_MATCH(
     void,
     GlobalNamespace::VRController *self)
 {
+    modManager.pollHandTrackingFrame();
     bool isEitherHandTracked = modManager.getEitherHandIsTracked();
 
-    if (modManager.should_RefreshControllersReference)
-    {
-        self->_vrPlatformHelper->RefreshControllersReference();
-        modManager.should_RefreshControllersReference = false;
-    }
-
-    // Only call original function when hands are not tracked
     if (isEitherHandTracked == false)
     {
         VRController_Update(self);
         return;
     }
 
-    // Assign vrcontrollers here so that they can be moved inside BoneVisualization Update
-    // That way we can be sure that the controller positions are updated more efficiently.
     if (!modManager.vrcontroller_r && (self->node.value__ == (int)UnityEngine::XR::XRNode::RightHand))
         modManager.vrcontroller_r = self;
     else if (!modManager.vrcontroller_l && (self->node.value__ == (int)UnityEngine::XR::XRNode::LeftHand))
         modManager.vrcontroller_l = self;
 
-    // ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-    // ~~~~~~~~~~~~~~~~~  Any Menu Saber Movement  ~~~~~~~~~~~~~~~~~
-    // ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-    // Updating menu saber movement here, to keep BoneVisualization_Update
-    // cleaner. It also seems like this update is called less frequently.
     if (false == ((modManager.is_scene_GameCore == false) ||
                   (modManager.is_GamePaused == true) ||
                   (modManager.multiplayerGameFailed == true)))
@@ -62,18 +51,22 @@ MAKE_HOOK_MATCH(
         return;
     }
 
-    // Find position & rotation
-    UnityEngine::Transform *hand_bone_tranform;
-    bool flip_saber = false;
-    if (self->node == UnityEngine::XR::XRNode::RightHand)
+    auto *skeleton = (self->node == UnityEngine::XR::XRNode::RightHand) ? modManager.rightOVRSkeleton : modManager.leftOVRSkeleton;
+    if (!skeleton || !skeleton->_bones || skeleton->_bones->Count <= (int)GlobalNamespace::OVRSkeleton::BoneId::Hand_WristRoot)
     {
-        hand_bone_tranform = modManager.rightOVRSkeleton->_bones->get_Item((int)GlobalNamespace::OVRSkeleton::BoneId::Hand_WristRoot)->get_Transform();
+        VRController_Update(self);
+        return;
     }
-    else
+
+    auto *bone = skeleton->_bones->get_Item((int)GlobalNamespace::OVRSkeleton::BoneId::Hand_WristRoot);
+    UnityEngine::Transform *hand_bone_tranform = bone ? bone->get_Transform().ptr() : nullptr;
+    if (!hand_bone_tranform || !self->_viewAnchorTransform)
     {
-        hand_bone_tranform = modManager.leftOVRSkeleton->_bones->get_Item((int)GlobalNamespace::OVRSkeleton::BoneId::Hand_WristRoot)->get_Transform();
-        flip_saber = true;
+        VRController_Update(self);
+        return;
     }
+
+    bool flip_saber = (self->node != UnityEngine::XR::XRNode::RightHand);
     auto targ_rot = hand_bone_tranform->get_rotation() * UnityEngine::Quaternion::Euler(flip_saber ? 180.f : 0.0f, 90.0f, 0.0f);
     auto targ_pos = hand_bone_tranform->get_position() + self->_viewAnchorTransform->get_forward() * +0.175f;
 
@@ -108,81 +101,22 @@ MAKE_HOOK_MATCH(
 }
 
 MAKE_HOOK_MATCH(
-    OVRInput_Update,
-    &GlobalNamespace::OVRInput::Update,
-    void)
+    UnityXRHelper_GetTriggerValue,
+    &GlobalNamespace::UnityXRHelper::GetTriggerValue,
+    float_t,
+    GlobalNamespace::UnityXRHelper *self, UnityEngine::XR::XRNode node)
 {
-    OVRInput_Update();
+    float_t ret = UnityXRHelper_GetTriggerValue(self, node);
 
-    // Polling the input after Update ensures that no input is lost
-    if (modManager.rightOVRHand)
-    {
-        modManager.update_LRHandIsTracked();
-        modManager.update_LRHandClickRequested();
-    }
-
-    bool isEitherHandTracked = modManager.getEitherHandIsTracked();
-
-    // Autopause on lost hands
-    if ((modManager.pauseController != nullptr) &&
-        // Hands not found
-        (isEitherHandTracked == false) &&
-        // Not yet paused
-        (modManager.is_GamePaused == false) &&
-        // In-game
-        (modManager.is_scene_GameCore == true) &&
-        // Autopause enabled
-        (getModConfig().AutoPause.GetValue() == true))
-    {
-        modManager.pauseController->Pause();
-    }
-
-    // Refresh controller reference when going from hands to controllers.
-    // Detect only falling edge
-    if (modManager.handPreviouslyTracked == true && isEitherHandTracked == false)
-        modManager.should_RefreshControllersReference = true;
-
-    // Update previously tracked
-    modManager.handPreviouslyTracked = isEitherHandTracked;
-
-    // Checking any of the hand is tracked.
-    if (isEitherHandTracked == false)
-        return;
-
-    if (modManager.is_scene_GameCore == true)
-    {
-        auto getButton = static_cast<bool (*)(GlobalNamespace::OVRInput::Button, GlobalNamespace::OVRInput::Controller)>(&GlobalNamespace::OVRInput::Get);
-        if (getButton(GlobalNamespace::OVRInput::Button::Start, GlobalNamespace::OVRInput::Controller::Hands))
-        {
-            if (modManager.pauseController)
-            {
-                if (modManager.is_GamePaused)
-                    modManager.pauseController->HandlePauseMenuManagerDidPressContinueButton();
-                else
-                    modManager.pauseController->Pause();
-            }
-        }
-    }
-}
-
-MAKE_HOOK_MATCH(
-    OVRInput_Get_Axis1D,
-    static_cast<float (*)(GlobalNamespace::OVRInput::Axis1D, GlobalNamespace::OVRInput::Controller)>(&GlobalNamespace::OVRInput::Get),
-    float,
-    GlobalNamespace::OVRInput::Axis1D virtualMask, GlobalNamespace::OVRInput::Controller controllerMask)
-{
-    float ret = OVRInput_Get_Axis1D(virtualMask, controllerMask);
-
-    // Overriding controller trigger presses when hand-tracking requested.
     if (modManager.is_scene_GameCore == false || modManager.is_GamePaused || (modManager.multiplayerGameFailed == true))
     {
-        if (controllerMask == GlobalNamespace::OVRInput::Controller::RTouch &&
-            (getModConfig().OtherHandClicks.GetValue() ? modManager.getLHandClickRequested() : modManager.getRHandClickRequested()) == true)
+        if (node == UnityEngine::XR::XRNode::RightHand &&
+            (getModConfig().OtherHandClicks.GetValue() ? modManager.getLHandClickRequested() : modManager.getRHandClickRequested()))
         {
             ret = 1.0f;
         }
-        if (controllerMask == GlobalNamespace::OVRInput::Controller::LTouch &&
-            (getModConfig().OtherHandClicks.GetValue() ? modManager.getRHandClickRequested() : modManager.getLHandClickRequested()) == true)
+        if (node == UnityEngine::XR::XRNode::LeftHand &&
+            (getModConfig().OtherHandClicks.GetValue() ? modManager.getRHandClickRequested() : modManager.getLHandClickRequested()))
         {
             ret = 1.0f;
         }
@@ -193,7 +127,7 @@ MAKE_HOOK_MATCH(
 
 void FingerSaber::_Hook_menu_saber_functionality()
 {
-    INSTALL_HOOK(Logger, OVRInput_Get_Axis1D);
+    INSTALL_HOOK(Logger, UnityXRHelper_GetTriggerValue);
     INSTALL_HOOK(Logger, VRController_Update);
-    INSTALL_HOOK(Logger, OVRInput_Update);
 }
+

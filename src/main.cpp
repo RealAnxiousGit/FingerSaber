@@ -11,20 +11,15 @@
 inline modloader::ModInfo modInfo = {MOD_ID, VERSION, 0};  // Stores the ID and version of our mod, and is sent to the modloader upon startup
 
 // Called at the early stages of game loading
-extern "C" __attribute__((visibility("default"))) void setup(CModInfo& info) {
-    info.id = MOD_ID;
-    info.version = VERSION;
-    modInfo.assign(info);
-
+extern "C" __attribute__((visibility("default"))) void setup(CModInfo* info) noexcept {
+    *info = modInfo.to_c();
+    Paper::Logger::RegisterFileContextId(Logger.tag);
     getModConfig().Init(modInfo);
     INFO("Completed setup!");
 }
 
-
 // Called later on in the game loading - a good time to install function hooks
-extern "C" __attribute__((visibility("default"))) void load() {
-
-    il2cpp_functions::Init();
+extern "C" __attribute__((visibility("default"))) void late_load() noexcept {
     BSML::Init();
 
     INFO("Installing hooks...");

@@ -23,9 +23,12 @@ MAKE_HOOK_MATCH(
         return;
 
     // Moving hands to the target spectation spot
-    auto tf = spectatingSpot->get_transform();
-    modManager.handTrackingObjectsParent->get_transform()->set_position(tf->get_position());
-    modManager.handTrackingObjectsParent->get_transform()->set_rotation(tf->get_rotation());
+    auto tf = spectatingSpot ? spectatingSpot->get_transform().ptr() : nullptr;
+    if (tf && modManager.handTrackingObjectsParent)
+    {
+        modManager.handTrackingObjectsParent->get_transform()->set_position(tf->get_position());
+        modManager.handTrackingObjectsParent->get_transform()->set_rotation(tf->get_rotation());
+    }
 }
 
 void FingerSaber::_Hook_MultiplayerSpectatorController_SwitchToSpectatingSpot(){

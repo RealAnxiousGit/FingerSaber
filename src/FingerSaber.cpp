@@ -33,8 +33,8 @@
 
 #include "GlobalNamespace/FirstPersonFlyingController.hpp"
 #include "GlobalNamespace/VRController.hpp"
-#include "GlobalNamespace/OculusVRHelper.hpp"
-#include "GlobalNamespace/VRPlatformSDK.hpp"
+
+
 #include "GlobalNamespace/OVRCameraRig.hpp"
 
 #include "GlobalNamespace/OVRSkeleton.hpp"
@@ -59,10 +59,10 @@
 
 #include "UnityEngine/RenderSettings.hpp"
 #include "UnityEngine/Shader.hpp"
+#include "UnityEngine/Time.hpp"
+#include "metacore-bs/shared/game.hpp"
 
 #include "logging.hpp"
-
-#include "bs-utils/shared/utils.hpp"
 
 FingerSaber modManager;
 extern modloader::ModInfo modInfo;
@@ -85,10 +85,7 @@ const UnityEngine::Color defaultLeftColor{0.784314, 0.078431, 0.078431, 1.000000
 
 void FingerSaber::update_scoreSubmission()
 {
-    if (getModConfig().ModEnabled.GetValue() == true)
-        bs_utils::Submission::disable(modInfo);
-    else
-        bs_utils::Submission::enable(modInfo);
+    MetaCore::Game::SetScoreSubmission(MOD_ID, !getModConfig().ModEnabled.GetValue());
 }
 
 void FingerSaber::_Destroy_OculusHands()
@@ -137,9 +134,12 @@ void FingerSaber::_InitializeOculusHands()
     rightOVRSkeleton->Initialize();
 
     this->rightOVRSkeletonRenderer = rightHandTrackingGo->AddComponent<GlobalNamespace::OVRSkeletonRenderer *>();
-    rightHandSkeletonMat->SetColor("_Color", defaultRightColor);
-    rightOVRSkeletonRenderer->_skeletonMaterial = rightHandSkeletonMat;
-    rightOVRSkeletonRenderer->_systemGestureMaterial = rightHandSkeletonMat;
+    if (rightHandSkeletonMat)
+    {
+        rightHandSkeletonMat->SetColor("_Color", defaultRightColor);
+        rightOVRSkeletonRenderer->_skeletonMaterial = rightHandSkeletonMat;
+        rightOVRSkeletonRenderer->_systemGestureMaterial = rightHandSkeletonMat;
+    }
     rightOVRSkeletonRenderer->Initialize();
 
     INFO("Right Handtracking stuff initialized");
@@ -162,9 +162,12 @@ void FingerSaber::_InitializeOculusHands()
     leftOVRSkeleton->Initialize();
 
     this->leftOVRSkeletonRenderer = leftHandTrackingGo->AddComponent<GlobalNamespace::OVRSkeletonRenderer *>();
-    leftHandSkeletonMat->SetColor(("_Color"), defaultLeftColor);
-    leftOVRSkeletonRenderer->_skeletonMaterial = leftHandSkeletonMat;
-    leftOVRSkeletonRenderer->_systemGestureMaterial = leftHandSkeletonMat;
+    if (leftHandSkeletonMat)
+    {
+        leftHandSkeletonMat->SetColor(("_Color"), defaultLeftColor);
+        leftOVRSkeletonRenderer->_skeletonMaterial = leftHandSkeletonMat;
+        leftOVRSkeletonRenderer->_systemGestureMaterial = leftHandSkeletonMat;
+    }
     leftOVRSkeletonRenderer->Initialize();
 
     INFO("Left Handtracking stuff initialized");
@@ -172,16 +175,16 @@ void FingerSaber::_InitializeOculusHands()
 
 void FingerSaber::createNewSkeletonMaterials()
 {
-    std::optional<UnityEngine::Shader *> simpleLit =
-        UnityEngine::Resources::FindObjectsOfTypeAll<UnityEngine::Shader *>().front([&](auto const &e)
-                                                                                    { return e->get_name() == "Custom/SimpleLit"; });
-    if (!simpleLit.has_value())
+    UnityEngine::Shader *simpleLit =
+        UnityEngine::Resources::FindObjectsOfTypeAll<UnityEngine::Shader *>().front_or_default([](auto const &e)
+                                                                                               { return e && e->get_name() == "Custom/SimpleLit"; });
+    if (!simpleLit)
     {
-        INFO("SimpleLit shader not found");
+        WARNING("SimpleLit shader not found");
         return;
     }
-    leftHandSkeletonMat = UnityEngine::Material::New_ctor(simpleLit.value());
-    rightHandSkeletonMat = UnityEngine::Material::New_ctor(simpleLit.value());
+    leftHandSkeletonMat = UnityEngine::Material::New_ctor(simpleLit);
+    rightHandSkeletonMat = UnityEngine::Material::New_ctor(simpleLit);
 }
 
 void FingerSaber::ChangeRightSkeletonRendererColor(UnityEngine::Color col)
@@ -197,28 +200,81 @@ void FingerSaber::ChangeLeftSkeletonRendererColor(UnityEngine::Color col)
 
 void FingerSaber::update_LRHandIsTracked()
 {
-    _oculusRHandIsTracked = rightOVRHand->IsTracked;
-    _oculusLHandIsTracked = leftOVRHand->IsTracked;
+    _oculusRHandIsTracked = rightOVRHand ? rightOVRHand->IsTracked : false;
+    _oculusLHandIsTracked = leftOVRHand ? leftOVRHand->IsTracked : false;
 }
 void FingerSaber::update_LRHandClickRequested()
 {
-    _rHandClickRequested = GlobalNamespace::OVRInput::Get(GlobalNamespace::OVRInput::Button::One, GlobalNamespace::OVRInput::Controller::RHand)
-                               ? (_oculusRHandIsTracked)
-                               : false;
-    _lHandClickRequested = GlobalNamespace::OVRInput::Get(GlobalNamespace::OVRInput::Button::One, GlobalNamespace::OVRInput::Controller::LHand)
-                               ? (_oculusLHandIsTracked)
-                               : false;
+    bool rPinch = rightOVRHand && rightOVRHand->GetFingerIsPinching(GlobalNamespace::OVRHand::HandFinger::Index);
+    bool lPinch = leftOVRHand && leftOVRHand->GetFingerIsPinching(GlobalNamespace::OVRHand::HandFinger::Index);
+    _rHandClickRequested = _oculusRHandIsTracked &&
+        (rPinch || GlobalNamespace::OVRInput::Get(GlobalNamespace::OVRInput::Button::One, GlobalNamespace::OVRInput::Controller::RHand));
+    _lHandClickRequested = _oculusLHandIsTracked &&
+        (lPinch || GlobalNamespace::OVRInput::Get(GlobalNamespace::OVRInput::Button::One, GlobalNamespace::OVRInput::Controller::LHand));
 }
 
 void FingerSaber::disable_skeletonRender_lines(GlobalNamespace::OVRSkeletonRenderer *skeletonRenderer)
 {
-    if (skeletonRenderer == nullptr)
+    if (skeletonRenderer == nullptr || skeletonRenderer->_boneVisualizations == nullptr)
         return;
 
     for (int i = 0; i < skeletonRenderer->_boneVisualizations->Count; i++)
     {
-        auto line = skeletonRenderer->_boneVisualizations->get_Item(i)->Line;
-        line->enabled = false;
+        auto boneVis = skeletonRenderer->_boneVisualizations->get_Item(i);
+        if (boneVis && boneVis->Line)
+            boneVis->Line->enabled = false;
+    }
+}
+
+void FingerSaber::pollHandTrackingFrame()
+{
+    int frame = UnityEngine::Time::get_frameCount();
+    if (frame == lastInputUpdateFrame)
+        return;
+    lastInputUpdateFrame = frame;
+
+    if (!GlobalNamespace::OVRManager::get_instance())
+    {
+        GlobalNamespace::OVRInput::Update();
+    }
+
+    update_LRHandIsTracked();
+    update_LRHandClickRequested();
+
+    bool isEitherHandTracked = getEitherHandIsTracked();
+
+    if (pauseController != nullptr &&
+        !isEitherHandTracked &&
+        !is_GamePaused &&
+        is_scene_GameCore &&
+        getModConfig().AutoPause.GetValue())
+    {
+        pauseController->Pause();
+    }
+
+    handPreviouslyTracked = isEitherHandTracked;
+    if (!isEitherHandTracked)
+    {
+        prevStartGesturePressed = false;
+        return;
+    }
+
+    if (is_scene_GameCore)
+    {
+        auto getButton = static_cast<bool (*)(GlobalNamespace::OVRInput::Button, GlobalNamespace::OVRInput::Controller)>(&GlobalNamespace::OVRInput::Get);
+        bool startPressed = getButton(GlobalNamespace::OVRInput::Button::Start, GlobalNamespace::OVRInput::Controller::Hands);
+        if (startPressed && !prevStartGesturePressed && pauseController)
+        {
+            if (is_GamePaused)
+                pauseController->Resume();
+            else
+                pauseController->Pause();
+        }
+        prevStartGesturePressed = startPressed;
+    }
+    else
+    {
+        prevStartGesturePressed = false;
     }
 }
 
@@ -239,3 +295,5 @@ void FingerSaber::update_LRTargetBone()
     leftHand_isTargetHandRight = getModConfig().LeftHandTargetIdx.GetValue() >= 5;
     rightHand_isTargetHandLeft = getModConfig().RightHandTargetIdx.GetValue() >= 5;
 }
+
+

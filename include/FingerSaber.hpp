@@ -2,9 +2,10 @@
 
 #include "main.hpp"
 
-#include "GlobalNamespace/OculusVRHelper.hpp"
+
 
 #include "GlobalNamespace/OVRSkeleton.hpp"
+#include "GlobalNamespace/OVRSkeletonRenderer.hpp"
 #include "GlobalNamespace/OVRBone.hpp"
 #include "GlobalNamespace/OVRPlugin.hpp"
 #include "GlobalNamespace/OVRHand.hpp"
@@ -50,13 +51,16 @@ public:
     void update_scoreSubmission();
 
     void disable_skeletonRender_lines(GlobalNamespace::OVRSkeletonRenderer *skeletonRenderer);
+    void pollHandTrackingFrame();
 
     // Public variables
     bool is_scene_GameCore = false;
     bool is_GamePaused = false;
 
     bool handPreviouslyTracked = false;
-    bool should_RefreshControllersReference = false;
+    int lastInputUpdateFrame = -1;
+    bool prevStartGesturePressed = false;
+    int handInitCount = 0;
 
     GlobalNamespace::OVRSkeleton::BoneId rightTargetBone = 0;
     GlobalNamespace::OVRSkeleton::BoneId leftTargetBone = 0;

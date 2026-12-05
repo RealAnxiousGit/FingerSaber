@@ -34,10 +34,7 @@ MAKE_HOOK_MATCH(
 
     INFO("SetActiveScene Hook()");
 
-    auto sceneName_il2str = scene.get_name();
-    auto sceneName = sceneName_il2str;
-
-    std::string sceneName_str = std::string(sceneName);
+    std::string sceneName_str = static_cast<std::string>(scene.get_name());
 
     bool is_MainMenu        = sceneName_str == "MainMenu";
     bool is_ShaderWarmup    = sceneName_str == "ShaderWarmup";
@@ -58,6 +55,7 @@ MAKE_HOOK_MATCH(
     modManager.mp_spectatorController = nullptr;
     modManager.vrcontroller_r = nullptr;
     modManager.vrcontroller_l = nullptr;
+    modManager.handInitCount = 0;
     if(ret == true){
         INFO("New scene name: {}", sceneName_str);
 

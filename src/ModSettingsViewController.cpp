@@ -43,7 +43,9 @@ std::vector<std::string> Right_Hand_Targets = {
     "Left Pinky"
 };
 
-std::span<std::string_view> vector_to_span(const std::vector<std::string>& vec) {
+#include <algorithm>
+
+std::span<const std::string_view> vector_to_span(const std::vector<std::string>& vec) {
     static std::vector<std::string_view> views;
     views.clear();
     views.reserve(vec.size());
@@ -52,7 +54,7 @@ std::span<std::string_view> vector_to_span(const std::vector<std::string>& vec) 
         views.emplace_back(str);
     }
 
-    return std::span<std::string_view>{views};
+    return std::span<const std::string_view>{views};
 }
 
 void FingerSaberSettings::ModSettingsViewController::DidActivate(bool firstActivation, bool addedToHierarchy, bool screenSystemEnabling)
@@ -70,7 +72,7 @@ void FingerSaberSettings::ModSettingsViewController::DidActivate(bool firstActiv
            getModConfig().ModEnabled.SetValue(value, true);
            modManager.update_scoreSubmission();
        });
-       BSML::Lite::AddHoverHint(this->modEnabledToggle->get_gameObject(),  "Disables the mod. (Disable from BMBF to completely disable the mod)");
+       BSML::Lite::AddHoverHint(this->modEnabledToggle->get_gameObject(),  "Disables the mod. (Disable from MBF to completely disable the mod)");
 
         // OtherHandClicks Toggle
         auto OtherHandClicksToggle = BSML::Lite::CreateToggle(container->get_transform(), "Pinch-Click With Other Hand", getModConfig().OtherHandClicks.GetValue(), [](bool value) {
@@ -115,8 +117,9 @@ void FingerSaberSettings::ModSettingsViewController::DidActivate(bool firstActiv
     //#define BeatSaberUI::CreateDropdown(parent, enumConfigValue.GetName(), enumReverseMap.at(clamp(0, (int) enumMap.size() - 1, (int) enumConfigValue.GetValue())), getKeys(enumMap), [](const std::string& value) {enumConfigValue.SetValue((int) enumMap.at(value));} )
 
         // RHand Finger Target Bone - Dropdown
-       std::span<std::string_view> RTarg_dropdown_strings_span = vector_to_span(Right_Hand_Targets);
-       auto* RTarg_dropdown = BSML::Lite::CreateDropdown(container->get_transform(), "Right Saber Target", RTarg_dropdown_strings_span[getModConfig().RightHandTargetIdx.GetValue()], RTarg_dropdown_strings_span, [&](auto value) {
+       std::span<const std::string_view> RTarg_dropdown_strings_span = vector_to_span(Right_Hand_Targets);
+       int rIdx = std::clamp(getModConfig().RightHandTargetIdx.GetValue(), 0, static_cast<int>(RTarg_dropdown_strings_span.size()) - 1);
+       auto* RTarg_dropdown = BSML::Lite::CreateDropdown(container->get_transform(), "Right Saber Target", RTarg_dropdown_strings_span[rIdx], RTarg_dropdown_strings_span, [&](auto value) {
            int i = 0;
            for (i = 0; i < Right_Hand_Targets.size(); i++){
                if (Right_Hand_Targets[i] == value) break;
@@ -128,8 +131,9 @@ void FingerSaberSettings::ModSettingsViewController::DidActivate(bool firstActiv
        BSML::Lite::AddHoverHint(RTarg_dropdown->get_gameObject(), "Right saber will follow this finger tip");
 
         // LHand Finger Target Bone - Dropdown
-        std::span<std::string_view> LTarg_dropdown_strings_span = vector_to_span(Left_Hand_Targets);
-        auto* LTarg_dropdown = BSML::Lite::CreateDropdown(container->get_transform(), "Left  Saber Target", LTarg_dropdown_strings_span[getModConfig().LeftHandTargetIdx.GetValue()], LTarg_dropdown_strings_span, [&](auto value) {
+        std::span<const std::string_view> LTarg_dropdown_strings_span = vector_to_span(Left_Hand_Targets);
+        int lIdx = std::clamp(getModConfig().LeftHandTargetIdx.GetValue(), 0, static_cast<int>(LTarg_dropdown_strings_span.size()) - 1);
+        auto* LTarg_dropdown = BSML::Lite::CreateDropdown(container->get_transform(), "Left  Saber Target", LTarg_dropdown_strings_span[lIdx], LTarg_dropdown_strings_span, [&](auto value) {
             int i = 0;
             for (i = 0; i < Left_Hand_Targets.size(); i++){
                 if (Left_Hand_Targets[i] == value) break;
