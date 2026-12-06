@@ -43,6 +43,11 @@ std::vector<std::string> Right_Hand_Targets = {
     "Left Pinky"
 };
 
+std::vector<std::string> Hand_Grip_Presets = {
+    "Fist / Controller-Hilt",
+    "Straight / Karate-Chop"
+};
+
 #include <algorithm>
 
 std::span<const std::string_view> vector_to_span(const std::vector<std::string>& vec) {
@@ -99,10 +104,41 @@ void FingerSaberSettings::ModSettingsViewController::DidActivate(bool firstActiv
         BSML::Lite::AddHoverHint(handRenderingToggle->get_gameObject(), "Toggle the hand-lines rendering");
 
         // Hands only mode Toggle
-        auto handModeToggle = BSML::Lite::CreateToggle(container->get_transform(), "Hands-Only mode", getModConfig().HandMode.GetValue(), [](bool value) {
+        this->handsOnlyToggle = BSML::Lite::CreateToggle(container->get_transform(), "Hands-Only mode", getModConfig().HandMode.GetValue(), [](bool value) {
             getModConfig().HandMode.SetValue(value, true);
         });
-        BSML::Lite::AddHoverHint(handModeToggle->get_gameObject(),  "Normal BeatSaber with hand-tracking. Sabers follow \"wrists\" instead of fingers. And player is not Supersized");
+        BSML::Lite::AddHoverHint(this->handsOnlyToggle->get_gameObject(), "Normal BeatSaber with hand-tracking. Sabers follow your hands instead of fingers.");
+
+        std::span<const std::string_view> grip_preset_span = vector_to_span(Hand_Grip_Presets);
+        int gripIdx = std::clamp(getModConfig().HandGripPreset.GetValue(), 0, static_cast<int>(grip_preset_span.size()) - 1);
+        auto* gripDropdown = BSML::Lite::CreateDropdown(container->get_transform(), "Hand Grip Preset", grip_preset_span[gripIdx], grip_preset_span, [](auto value) {
+            int i = 0;
+            for (; i < static_cast<int>(Hand_Grip_Presets.size()); ++i) {
+                if (Hand_Grip_Presets[i] == value) break;
+            }
+            getModConfig().HandGripPreset.SetValue(i, true);
+        });
+        BSML::Lite::AddHoverHint(gripDropdown->get_gameObject(), "Fist / Controller-Hilt angles forward like a controller; Straight / Karate-Chop extends along your flat hand.");
+
+        auto pitchSlider = BSML::Lite::CreateSliderSetting(container->get_transform(), "Saber Pitch (deg)", 1.0f, getModConfig().HandSaberPitch.GetValue(), -90.0f, 90.0f, 0.05f, [](float value) {
+            getModConfig().HandSaberPitch.SetValue(value, true);
+        });
+        BSML::Lite::AddHoverHint(pitchSlider->get_gameObject(), "Fine-tune blade up/down angle in Hands-Only mode.");
+
+        auto yawSlider = BSML::Lite::CreateSliderSetting(container->get_transform(), "Saber Yaw (deg)", 1.0f, getModConfig().HandSaberYaw.GetValue(), -60.0f, 60.0f, 0.05f, [](float value) {
+            getModConfig().HandSaberYaw.SetValue(value, true);
+        });
+        BSML::Lite::AddHoverHint(yawSlider->get_gameObject(), "Fine-tune blade inward/outward angle symmetrically in Hands-Only mode.");
+
+        auto fwdSlider = BSML::Lite::CreateSliderSetting(container->get_transform(), "Saber Forward Offset (m)", 0.01f, getModConfig().HandSaberForwardOffset.GetValue(), -0.25f, 0.25f, 0.05f, [](float value) {
+            getModConfig().HandSaberForwardOffset.SetValue(value, true);
+        });
+        BSML::Lite::AddHoverHint(fwdSlider->get_gameObject(), "Move saber hilt forward or back along the blade in Hands-Only mode.");
+
+        auto upSlider = BSML::Lite::CreateSliderSetting(container->get_transform(), "Saber Up Offset (m)", 0.01f, getModConfig().HandSaberUpOffset.GetValue(), -0.15f, 0.15f, 0.05f, [](float value) {
+            getModConfig().HandSaberUpOffset.SetValue(value, true);
+        });
+        BSML::Lite::AddHoverHint(upSlider->get_gameObject(), "Move saber hilt up or down in Hands-Only mode.");
 
         auto smootMenuToggle = BSML::Lite::CreateToggle(container->get_transform(), "Smoothed Hands In Menus", getModConfig().SmoothedMenuHands.GetValue(), [](bool value) {
             getModConfig().SmoothedMenuHands.SetValue(value, true);
@@ -164,9 +200,12 @@ void FingerSaberSettings::ModSettingsViewController::DidActivate(bool firstActiv
     }
     else{
         this->modEnabledToggle->set_Value(getModConfig().ModEnabled.GetValue());
+        this->handsOnlyToggle->set_Value(getModConfig().HandMode.GetValue());
+        this->handRenderingToggle->set_Value(getModConfig().handRendering.GetValue());
     }
+    modManager.SetSettingsPreviewActive(true);
 }
 
 void FingerSaberSettings::ModSettingsViewController::DidDeactivate(bool removedFromHierarchy, bool screenSystemDisabling) {
-
+    modManager.SetSettingsPreviewActive(false);
 }

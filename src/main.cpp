@@ -15,6 +15,10 @@ extern "C" __attribute__((visibility("default"))) void setup(CModInfo* info) noe
     *info = modInfo.to_c();
     Paper::Logger::RegisterFileContextId(Logger.tag);
     getModConfig().Init(modInfo);
+    if (getModConfig().ConfigVersion.GetValue() < 2) {
+        getModConfig().HandMode.SetValue(true, true);
+        getModConfig().ConfigVersion.SetValue(2, true);
+    }
     INFO("Completed setup!");
 }
 

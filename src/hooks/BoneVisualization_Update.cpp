@@ -72,6 +72,11 @@ MAKE_HOOK_MATCH(
     if (self != modManager.rightOVRSkeleton && self != modManager.leftOVRSkeleton)
         return;
 
+    if (!modManager.is_scene_GameCore && modManager.isSettingsPreviewActive) {
+        modManager.UpdatePreviewSaber(self == modManager.rightOVRSkeleton);
+        return;
+    }
+
     if (!getModConfig().ModEnabled.GetValue())
         return;
 
@@ -95,16 +100,21 @@ MAKE_HOOK_MATCH(
     auto hand = sourceRight ? modManager.rightOVRHand : modManager.leftOVRHand;
     if (!hand || !modManager.getHandIsTracked(sourceRight)) return;
 
-    auto bone = handMode ? FingerSaber::GetWristTransform(skeleton) :
-        FingerSaber::GetBoneTransform(skeleton, (int)(rightSaber ? modManager.rightTargetBone : modManager.leftTargetBone));
-    if (!bone) return;
-
-    auto targ_rot = FingerSaber::GetSaberRotation(skeleton, bone);
-    auto targ_pos = bone->get_position() +
-        UnityEngine::Quaternion::op_Multiply(targ_rot, UnityEngine::Vector3{0.f, 0.f, 1.f}) * (handMode ? 0.15f : -0.15f);
+    UnityEngine::Quaternion targ_rot;
+    UnityEngine::Vector3 targ_pos;
+    if (handMode) {
+        if (!modManager.ComputeHandModePose(rightSaber, targ_pos, targ_rot)) return;
+    } else {
+        auto bone = FingerSaber::GetBoneTransform(skeleton, (int)(rightSaber ? modManager.rightTargetBone : modManager.leftTargetBone));
+        if (!bone) return;
+        targ_rot = FingerSaber::GetSaberRotation(skeleton, bone);
+        targ_pos = bone->get_position() +
+            UnityEngine::Quaternion::op_Multiply(targ_rot, UnityEngine::Vector3{0.f, 0.f, 1.f}) * -0.15f;
+    }
     FingerSaber::BeginHandOverride(vrcntrl);
     vrcntrl->_viewAnchorTransform->set_rotation(targ_rot);
     vrcntrl->_viewAnchorTransform->set_position(targ_pos);
+    modManager.RecordGameplayPose(rightSaber, targ_pos, targ_rot);
 }
 
 void FingerSaber::_Hook_BoneVisualization_Update()

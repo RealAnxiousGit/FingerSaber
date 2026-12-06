@@ -61,15 +61,20 @@ MAKE_HOOK_MATCH(
     const bool sourceRight = gameplay && !getModConfig().HandMode.GetValue()
         ? (right ? !modManager.rightHand_isTargetHandLeft : modManager.leftHand_isTargetHandRight)
         : right;
+    if (right && !modManager.vrcontroller_r) modManager.vrcontroller_r = self;
+    if (left && !modManager.vrcontroller_l) modManager.vrcontroller_l = self;
+
     if ((!right && !left) || !modManager.getHandIsTracked(sourceRight) ||
         (modManager.is_scene_GameCore && !getModConfig().ModEnabled.GetValue())) {
+        if (gameplay && getModConfig().ModEnabled.GetValue() && (right || left) &&
+            modManager.HasValidGameplayGrace(right)) {
+            return;
+        }
         FingerSaber::RestoreControllerOffset(self);
         VRController_Update(self);
         return;
     }
 
-    if (right && !modManager.vrcontroller_r) modManager.vrcontroller_r = self;
-    if (left && !modManager.vrcontroller_l) modManager.vrcontroller_l = self;
     if (gameplay) return;
 
     // Align the hand container to the menu tracking rig so Room Adjust does not skew PointerPose.
@@ -158,16 +163,22 @@ MAKE_HOOK_MATCH(
         modManager.update_LRHandClickRequested();
     }
 
-    bool isEitherHandTracked = modManager.getEitherHandIsTracked();
+    const bool isEitherHandTracked = modManager.getEitherHandIsTracked();
+    const float now = UnityEngine::Time::get_unscaledTime();
 
-    if ((modManager.pauseController != nullptr) &&
-        !isEitherHandTracked &&
-        !modManager.is_GamePaused &&
-        modManager.is_scene_GameCore &&
-        getModConfig().AutoPause.GetValue() &&
-        getModConfig().ModEnabled.GetValue())
-    {
-        modManager.pauseController->Pause();
+    if (isEitherHandTracked ||
+        !modManager.is_scene_GameCore ||
+        modManager.is_GamePaused ||
+        !getModConfig().AutoPause.GetValue() ||
+        !getModConfig().ModEnabled.GetValue()) {
+        modManager.bothHandsLostSince = -1.f;
+    } else if (modManager.pauseController != nullptr) {
+        if (modManager.bothHandsLostSince < 0.f) {
+            modManager.bothHandsLostSince = now;
+        } else if ((now - modManager.bothHandsLostSince) >= 0.50f) {
+            modManager.bothHandsLostSince = -1.f;
+            modManager.pauseController->Pause();
+        }
     }
 
     if (!isEitherHandTracked)
@@ -180,19 +191,16 @@ MAKE_HOOK_MATCH(
         return;
     lastPauseFrame = frame;
 
-    if (modManager.is_scene_GameCore && getModConfig().ModEnabled.GetValue())
-    {
-        auto getButton = static_cast<bool (*)(GlobalNamespace::OVRInput::Button, GlobalNamespace::OVRInput::Controller)>(&GlobalNamespace::OVRInput::GetDown);
-        if (getButton(GlobalNamespace::OVRInput::Button::Start, GlobalNamespace::OVRInput::Controller::Hands))
-        {
-            if (modManager.pauseController)
-            {
-                if (modManager.is_GamePaused)
-                    modManager.pauseController->Resume();
-                else
-                    modManager.pauseController->Pause();
-            }
-        }
+    const bool menuPressed = modManager.leftOVRHand && modManager.leftOVRHand->IsDataValid &&
+        ((static_cast<int>(modManager.leftOVRHand->_handState.Status) &
+          static_cast<int>(GlobalNamespace::OVRPlugin::HandStatus::MenuPressed)) != 0);
+    const bool menuEdge = menuPressed && !modManager.prevMenuPressed;
+    modManager.prevMenuPressed = menuPressed;
+    if (menuEdge && modManager.is_scene_GameCore && getModConfig().ModEnabled.GetValue() && modManager.pauseController) {
+        if (modManager.is_GamePaused)
+            modManager.pauseController->Resume();
+        else
+            modManager.pauseController->Pause();
     }
 }
 

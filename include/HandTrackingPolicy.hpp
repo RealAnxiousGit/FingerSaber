@@ -11,4 +11,5 @@ namespace FingerSaberTracking {
     }
 
     constexpr int WristBone(bool openXR) { return openXR ? 1 : 0; }
+    constexpr int PalmBone(bool /*openXR*/) { return 0; }
 }

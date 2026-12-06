@@ -15,6 +15,8 @@
 #include "UnityEngine/HideFlags.hpp"
 #include "UnityEngine/Resources.hpp"
 #include "UnityEngine/PrimitiveType.hpp"
+#include "UnityEngine/Collider.hpp"
+#include "UnityEngine/Object.hpp"
 
 #include "GlobalNamespace/ColorScheme.hpp"
 #include "GlobalNamespace/ColorManager.hpp"
@@ -91,6 +93,9 @@ void FingerSaber::update_scoreSubmission()
 
 void FingerSaber::_Destroy_OculusHands()
 {
+    DestroyPreviewSabers();
+    ResetGameplayGrace();
+
     auto old_HandTracking_container = UnityEngine::GameObject::Find("HandTracking_container");
     if (old_HandTracking_container)
     {
@@ -201,9 +206,11 @@ void FingerSaber::createNewSkeletonMaterials()
     }
     leftHandSkeletonMat = UnityEngine::Material::New_ctor(simpleLit);
     rightHandSkeletonMat = UnityEngine::Material::New_ctor(simpleLit);
+    previewHiltMat = UnityEngine::Material::New_ctor(simpleLit);
+    previewHiltMat->SetColor("_Color", UnityEngine::Color{0.15f, 0.15f, 0.18f, 1.0f});
 
     // Keep SimpleLit bones visible in dark maps with zero bloom alpha.
-    for (auto material : {leftHandSkeletonMat, rightHandSkeletonMat}) {
+    for (auto material : {leftHandSkeletonMat, rightHandSkeletonMat, previewHiltMat}) {
         material->SetFloat("_AmbientMultiplier", 0.f);
         material->SetFloat("_AmbientMinimalValue", 1.f);
         material->SetFloat("_Metallic", 0.f);
@@ -233,44 +240,6 @@ void FingerSaber::update_LRHandIsTracked()
     };
     _oculusRHandIsTracked = opticalHand(rightOVRHand, true);
     _oculusLHandIsTracked = opticalHand(leftOVRHand, false);
-
-    static int nextDiagFrame = 0;
-    static int diagSamples = 0;
-    const int frame = UnityEngine::Time::get_frameCount();
-    if (frame >= nextDiagFrame && diagSamples < 15)
-    {
-        nextDiagFrame = frame + 120;
-        ++diagSamples;
-        const bool rTrk = rightOVRHand ? rightOVRHand->IsTracked : false;
-        const bool rVal = rightOVRHand ? rightOVRHand->IsDataValid : false;
-        const bool rPpv = rightOVRHand ? rightOVRHand->get_IsPointerPoseValid() : false;
-        const int rSt   = rightOVRHand ? static_cast<int>(rightOVRHand->_handState.Status) : -1;
-        const bool rP   = rightOVRHand ? rightOVRHand->GetFingerIsPinching(GlobalNamespace::OVRHand::HandFinger::Index) : false;
-        const float rS  = rightOVRHand ? rightOVRHand->GetFingerPinchStrength(GlobalNamespace::OVRHand::HandFinger::Index) : 0.f;
-        const bool rByC = GlobalNamespace::OVRPlugin::AreHandPosesGeneratedByControllerData(GlobalNamespace::OVRPlugin::Step::Render, GlobalNamespace::OVRPlugin::Node::HandRight);
-        const bool rInH = GlobalNamespace::OVRPlugin::GetControllerIsInHand(GlobalNamespace::OVRPlugin::Step::Render, GlobalNamespace::OVRPlugin::Node::ControllerRight);
-        const bool rSkI = rightOVRSkeleton ? rightOVRSkeleton->IsInitialized : false;
-        const int rB    = (rightOVRSkeleton && rightOVRSkeleton->_bones) ? rightOVRSkeleton->_bones->Count : -1;
-        const int rT    = rightOVRSkeleton ? static_cast<int>(rightOVRSkeleton->_skeletonType) : -1;
-
-        const bool lTrk = leftOVRHand ? leftOVRHand->IsTracked : false;
-        const bool lVal = leftOVRHand ? leftOVRHand->IsDataValid : false;
-        const bool lPpv = leftOVRHand ? leftOVRHand->get_IsPointerPoseValid() : false;
-        const int lSt   = leftOVRHand ? static_cast<int>(leftOVRHand->_handState.Status) : -1;
-        const bool lP   = leftOVRHand ? leftOVRHand->GetFingerIsPinching(GlobalNamespace::OVRHand::HandFinger::Index) : false;
-        const float lS  = leftOVRHand ? leftOVRHand->GetFingerPinchStrength(GlobalNamespace::OVRHand::HandFinger::Index) : 0.f;
-        const bool lByC = GlobalNamespace::OVRPlugin::AreHandPosesGeneratedByControllerData(GlobalNamespace::OVRPlugin::Step::Render, GlobalNamespace::OVRPlugin::Node::HandLeft);
-        const bool lInH = GlobalNamespace::OVRPlugin::GetControllerIsInHand(GlobalNamespace::OVRPlugin::Step::Render, GlobalNamespace::OVRPlugin::Node::ControllerLeft);
-        const bool lSkI = leftOVRSkeleton ? leftOVRSkeleton->IsInitialized : false;
-        const int lB    = (leftOVRSkeleton && leftOVRSkeleton->_bones) ? leftOVRSkeleton->_bones->Count : -1;
-        const int lT    = leftOVRSkeleton ? static_cast<int>(leftOVRSkeleton->_skeletonType) : -1;
-
-        INFO("DIAG frame={} HT={} skVer={} R[trk={} val={} ppv={} st={} p={} s={:.2f} byC={} inH={} skInit={} bones={} type={}] L[trk={} val={} ppv={} st={} p={} s={:.2f} byC={} inH={} skInit={} bones={} type={}]",
-             frame, GlobalNamespace::OVRPlugin::GetHandTrackingEnabled(),
-             static_cast<int>(GlobalNamespace::OVRPlugin::get_HandSkeletonVersion()),
-             rTrk, rVal, rPpv, rSt, rP, rS, rByC, rInH, rSkI, rB, rT,
-             lTrk, lVal, lPpv, lSt, lP, lS, lByC, lInH, lSkI, lB, lT);
-    }
 
     if (getEitherHandIsTracked() != prevEither)
     {
@@ -321,6 +290,151 @@ UnityEngine::Transform* FingerSaber::GetBoneTransform(GlobalNamespace::OVRSkelet
 
 UnityEngine::Transform* FingerSaber::GetWristTransform(GlobalNamespace::OVRSkeleton* skeleton) {
     return GetBoneTransform(skeleton, FingerSaberTracking::WristBone(IsOpenXR(skeleton)));
+}
+
+UnityEngine::Transform* FingerSaber::GetPalmTransform(GlobalNamespace::OVRSkeleton* skeleton) {
+    if (auto palm = GetBoneTransform(skeleton, FingerSaberTracking::PalmBone(IsOpenXR(skeleton))))
+        return palm;
+    return GetWristTransform(skeleton);
+}
+
+bool FingerSaber::ComputeHandModePose(bool right, UnityEngine::Vector3& outPos, UnityEngine::Quaternion& outRot) {
+    auto skeleton = right ? rightOVRSkeleton : leftOVRSkeleton;
+    auto bone = GetPalmTransform(skeleton);
+    if (!bone) return false;
+
+    auto baseRot = GetSaberRotation(skeleton, bone);
+    auto canonicalRot = UnityEngine::Quaternion::op_Multiply(
+        baseRot, UnityEngine::Quaternion::Euler(0.f, 0.f, right ? 90.f : -90.f));
+
+    const bool straight = getModConfig().HandGripPreset.GetValue() == 1;
+    const float presetPitch = straight ? 0.f : 50.f;
+    const float presetForward = straight ? 0.08f : 0.00f;
+    const float presetUp = straight ? 0.00f : 0.02f;
+
+    const float totalPitch = presetPitch + getModConfig().HandSaberPitch.GetValue();
+    const float yaw = getModConfig().HandSaberYaw.GetValue();
+    const float forward = presetForward + getModConfig().HandSaberForwardOffset.GetValue();
+    const float up = presetUp + getModConfig().HandSaberUpOffset.GetValue();
+
+    outRot = UnityEngine::Quaternion::op_Multiply(
+        canonicalRot, UnityEngine::Quaternion::Euler(-totalPitch, right ? yaw : -yaw, 0.f));
+
+    auto fwdVec = UnityEngine::Quaternion::op_Multiply(outRot, UnityEngine::Vector3{0.f, 0.f, 1.f});
+    auto upVec = UnityEngine::Quaternion::op_Multiply(outRot, UnityEngine::Vector3{0.f, 1.f, 0.f});
+    const auto basePos = bone->get_position();
+    outPos = UnityEngine::Vector3{
+        basePos.x + fwdVec.x * forward + upVec.x * up,
+        basePos.y + fwdVec.y * forward + upVec.y * up,
+        basePos.z + fwdVec.z * forward + upVec.z * up
+    };
+    return true;
+}
+
+namespace {
+    constexpr float kGameplayGraceSeconds = 0.15f;
+
+    UnityEngine::GameObject* CreatePreviewSaber(const char* name, UnityEngine::Material* bladeMat, UnityEngine::Material* hiltMat) {
+        auto root = UnityEngine::GameObject::New_ctor(name);
+
+        auto addPart = [&](UnityEngine::Vector3 pos, UnityEngine::Vector3 scale, UnityEngine::Material* mat) {
+            auto partW = UnityEngine::GameObject::CreatePrimitive(UnityEngine::PrimitiveType::Cylinder);
+            if (!partW) return;
+            auto part = partW.unsafe_ptr();
+            // Strip primitive colliders so preview blades never block BSML UI raycasts.
+            if (auto col = part->GetComponent<UnityEngine::Collider*>()) {
+                UnityEngine::Object::Destroy(col);
+            }
+            auto tf = part->get_transform();
+            tf->SetParent(root->get_transform(), false);
+            tf->set_localRotation(UnityEngine::Quaternion::Euler(90.f, 0.f, 0.f));
+            tf->set_localScale(scale);
+            tf->set_localPosition(pos);
+            if (auto mr = part->GetComponent<UnityEngine::MeshRenderer*>()) {
+                if (mat) mr->set_sharedMaterial(mat);
+            }
+        };
+
+        addPart(UnityEngine::Vector3{0.f, 0.f, 0.50f}, UnityEngine::Vector3{0.028f, 0.50f, 0.028f}, bladeMat);
+        addPart(UnityEngine::Vector3{0.f, 0.f, -0.075f}, UnityEngine::Vector3{0.036f, 0.075f, 0.036f}, hiltMat ? hiltMat : bladeMat);
+
+        root->SetActive(false);
+        return root;
+    }
+}
+
+void FingerSaber::DestroyPreviewSabers() {
+    if (previewSaberL && previewSaberL->m_CachedPtr.m_value) {
+        UnityEngine::Object::Destroy(previewSaberL);
+    }
+    if (previewSaberR && previewSaberR->m_CachedPtr.m_value) {
+        UnityEngine::Object::Destroy(previewSaberR);
+    }
+    previewSaberL = nullptr;
+    previewSaberR = nullptr;
+}
+
+void FingerSaber::SetSettingsPreviewActive(bool active) {
+    isSettingsPreviewActive = active;
+    if (!active) {
+        DestroyPreviewSabers();
+        return;
+    }
+    if (!leftHandSkeletonMat || !rightHandSkeletonMat || !previewHiltMat) {
+        createNewSkeletonMaterials();
+    }
+    if (!previewSaberL || !previewSaberL->m_CachedPtr.m_value) {
+        previewSaberL = CreatePreviewSaber("FingerSaberPreviewL", leftHandSkeletonMat, previewHiltMat);
+    }
+    if (!previewSaberR || !previewSaberR->m_CachedPtr.m_value) {
+        previewSaberR = CreatePreviewSaber("FingerSaberPreviewR", rightHandSkeletonMat, previewHiltMat);
+    }
+}
+
+void FingerSaber::UpdatePreviewSaber(bool right) {
+    if (!isSettingsPreviewActive || is_scene_GameCore) return;
+    auto go = right ? previewSaberR : previewSaberL;
+    if (!go || !go->m_CachedPtr.m_value) return;
+
+    if (!getModConfig().ModEnabled.GetValue() || !getModConfig().HandMode.GetValue() || !getHandIsTracked(right)) {
+        go->SetActive(false);
+        return;
+    }
+
+    UnityEngine::Vector3 pos;
+    UnityEngine::Quaternion rot;
+    if (!ComputeHandModePose(right, pos, rot)) {
+        go->SetActive(false);
+        return;
+    }
+    go->SetActive(true);
+    auto tf = go->get_transform();
+    tf->set_position(pos);
+    tf->set_rotation(rot);
+}
+
+void FingerSaber::RecordGameplayPose(bool right, UnityEngine::Vector3 /*pos*/, UnityEngine::Quaternion /*rot*/) {
+    const float now = UnityEngine::Time::get_unscaledTime();
+    if (right) {
+        lastGameplayPoseTimeR = now;
+        hasLastGameplayPoseR = true;
+    } else {
+        lastGameplayPoseTimeL = now;
+        hasLastGameplayPoseL = true;
+    }
+}
+
+bool FingerSaber::HasValidGameplayGrace(bool right) const {
+    const bool has = right ? hasLastGameplayPoseR : hasLastGameplayPoseL;
+    const float lastTime = right ? lastGameplayPoseTimeR : lastGameplayPoseTimeL;
+    return has && (UnityEngine::Time::get_unscaledTime() - lastTime) <= kGameplayGraceSeconds;
+}
+
+void FingerSaber::ResetGameplayGrace() {
+    hasLastGameplayPoseL = false;
+    hasLastGameplayPoseR = false;
+    bothHandsLostSince = -1.f;
+    prevMenuPressed = false;
 }
 
 UnityEngine::Quaternion FingerSaber::GetSaberRotation(GlobalNamespace::OVRSkeleton* skeleton, UnityEngine::Transform* bone) {

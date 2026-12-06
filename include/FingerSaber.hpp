@@ -53,7 +53,17 @@ public:
     void update_LRTargetBone();
     static UnityEngine::Transform* GetBoneTransform(GlobalNamespace::OVRSkeleton* skeleton, int bone);
     static UnityEngine::Transform* GetWristTransform(GlobalNamespace::OVRSkeleton* skeleton);
+    static UnityEngine::Transform* GetPalmTransform(GlobalNamespace::OVRSkeleton* skeleton);
     static UnityEngine::Quaternion GetSaberRotation(GlobalNamespace::OVRSkeleton* skeleton, UnityEngine::Transform* bone);
+    bool ComputeHandModePose(bool right, UnityEngine::Vector3& outPos, UnityEngine::Quaternion& outRot);
+
+    void SetSettingsPreviewActive(bool active);
+    void UpdatePreviewSaber(bool right);
+    void DestroyPreviewSabers();
+
+    void RecordGameplayPose(bool right, UnityEngine::Vector3 pos, UnityEngine::Quaternion rot);
+    bool HasValidGameplayGrace(bool right) const;
+    void ResetGameplayGrace();
 
     void update_scoreSubmission();
 
@@ -84,6 +94,18 @@ public:
 
     UnityEngine::Material *rightHandSkeletonMat = nullptr;
     UnityEngine::Material *leftHandSkeletonMat = nullptr;
+    UnityEngine::Material *previewHiltMat = nullptr;
+
+    bool isSettingsPreviewActive = false;
+    UnityEngine::GameObject *previewSaberL = nullptr;
+    UnityEngine::GameObject *previewSaberR = nullptr;
+
+    float lastGameplayPoseTimeL = -10.f;
+    float lastGameplayPoseTimeR = -10.f;
+    bool hasLastGameplayPoseL = false;
+    bool hasLastGameplayPoseR = false;
+    float bothHandsLostSince = -1.f;
+    bool prevMenuPressed = false;
 
     UnityEngine::Quaternion menu_l_quaternion = UnityEngine::Quaternion(0.0f, 0.0f, 0.0f, 1.0f);
     UnityEngine::Quaternion menu_r_quaternion = UnityEngine::Quaternion(0.0f, 0.0f, 0.0f, 1.0f);
