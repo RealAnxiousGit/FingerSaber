@@ -87,6 +87,12 @@ MAKE_HOOK_MATCH(
         UnityEngine::Quaternion::op_Multiply(targ_rot, UnityEngine::Vector3{0.f, 0.f, 1.f}) * 0.175f;
 
     if (FingerSaber::BeginHandOverride(self)) {
+        static bool loggedOverride = false;
+        if (!loggedOverride) {
+            loggedOverride = true;
+            INFO("VRController_Update overriding {} hand pose (openXR_type={})",
+                 right ? "right" : "left", skeleton ? static_cast<int>(skeleton->_skeletonType) : -1);
+        }
         if (right) { modManager.menu_r_quaternion = targ_rot; modManager.menu_r_vector3 = targ_pos; }
         else { modManager.menu_l_quaternion = targ_rot; modManager.menu_l_vector3 = targ_pos; }
     }
@@ -177,6 +183,13 @@ MAKE_HOOK_MATCH(
 
     const bool sourceRight = getModConfig().OtherHandClicks.GetValue() ? !right : right;
     const bool pinch = sourceRight ? modManager.getRHandClickRequested() : modManager.getLHandClickRequested();
+    if (pinch) {
+        static bool loggedPinch = false;
+        if (!loggedPinch) {
+            loggedPinch = true;
+            INFO("UnityXRHelper_GetTriggerValue injected pinch click for {} hand", right ? "right" : "left");
+        }
+    }
     // Explicitly return 0 on unpinch so UnityXR's native optical pinch cannot fight OtherHandClicks.
     return pinch ? 1.0f : 0.0f;
 }
