@@ -72,26 +72,53 @@ MAKE_HOOK_MATCH(
     if (left && !modManager.vrcontroller_l) modManager.vrcontroller_l = self;
     if (gameplay) return;
 
+    // Align the hand container to the menu tracking rig so Room Adjust does not skew PointerPose.
+    if (!modManager.is_scene_GameCore && modManager.handTrackingObjectsParent) {
+        if (auto menuRig = self->get_transform()->get_parent().ptr()) {
+            auto hands = modManager.handTrackingObjectsParent->get_transform();
+            if (hands->get_parent().ptr() != menuRig) {
+                hands->SetParent(menuRig, false);
+                hands->set_localPosition(UnityEngine::Vector3{0.f, 0.f, 0.f});
+                hands->set_localRotation(UnityEngine::Quaternion{0.f, 0.f, 0.f, 1.f});
+                hands->set_localScale(UnityEngine::Vector3{1.f, 1.f, 1.f});
+            }
+        }
+    }
+
     auto skeleton = right ? modManager.rightOVRSkeleton : modManager.leftOVRSkeleton;
     auto hand = right ? modManager.rightOVRHand : modManager.leftOVRHand;
-    auto hand_bone_transform = FingerSaber::GetWristTransform(skeleton);
-    if (!hand || !hand->IsTracked || !hand->IsDataValid ||
-        !hand_bone_transform || !self->_viewAnchorTransform) {
+    if (!hand || !hand->IsTracked || !hand->IsDataValid || !self->_viewAnchorTransform) {
         FingerSaber::RestoreControllerOffset(self);
         VRController_Update(self);
         return;
     }
 
-    auto targ_rot = FingerSaber::GetSaberRotation(skeleton, hand_bone_transform);
-    auto targ_pos = hand_bone_transform->get_position() +
-        UnityEngine::Quaternion::op_Multiply(targ_rot, UnityEngine::Vector3{0.f, 0.f, 1.f}) * 0.175f;
+    UnityEngine::Quaternion targ_rot;
+    UnityEngine::Vector3 targ_pos;
+    auto pointerPose = hand->get_IsPointerPoseValid() ? hand->get_PointerPose().ptr() : nullptr;
+    if (pointerPose) {
+        targ_pos = pointerPose->get_position();
+        targ_rot = pointerPose->get_rotation();
+    } else {
+        auto hand_bone_transform = FingerSaber::GetWristTransform(skeleton);
+        if (!hand_bone_transform) {
+            FingerSaber::RestoreControllerOffset(self);
+            VRController_Update(self);
+            return;
+        }
+        targ_rot = FingerSaber::GetSaberRotation(skeleton, hand_bone_transform);
+        targ_pos = hand_bone_transform->get_position() +
+            UnityEngine::Quaternion::op_Multiply(targ_rot, UnityEngine::Vector3{0.f, 0.f, 1.f}) * 0.175f;
+    }
 
     if (FingerSaber::BeginHandOverride(self)) {
         static bool loggedOverride = false;
         if (!loggedOverride) {
             loggedOverride = true;
-            INFO("VRController_Update overriding {} hand pose (openXR_type={})",
-                 right ? "right" : "left", skeleton ? static_cast<int>(skeleton->_skeletonType) : -1);
+            INFO("VRController_Update overriding {} hand pose (mode={}, openXR_type={})",
+                 right ? "right" : "left",
+                 pointerPose ? "PointerPose" : "WristFallback",
+                 skeleton ? static_cast<int>(skeleton->_skeletonType) : -1);
         }
         if (right) { modManager.menu_r_quaternion = targ_rot; modManager.menu_r_vector3 = targ_pos; }
         else { modManager.menu_l_quaternion = targ_rot; modManager.menu_l_vector3 = targ_pos; }

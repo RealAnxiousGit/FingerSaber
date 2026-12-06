@@ -146,6 +146,9 @@ void FingerSaber::_InitializeOculusHands()
     rightHandTrackingGo->SetActive(false);
     rightOVRHand = rightHandTrackingGo->AddComponent<GlobalNamespace::OVRHand *>();
     rightOVRHand->HandType = GlobalNamespace::OVRHand::Hand::HandRight;
+    rightOVRHand->_pointerPoseRoot = handTrackingObjectsParent->get_transform();
+    // UnityXR leaves OVRInput controller-in-hand state as NoHand, which makes ControllerNotInHand clear IsDataValid.
+    rightOVRHand->m_showState = GlobalNamespace::OVRInput::InputDeviceShowState::Always;
 
     rightOVRSkeleton = rightHandTrackingGo->AddComponent<GlobalNamespace::OVRSkeleton *>();
     rightOVRSkeleton->_skeletonType = rightOVRHand->OVRSkeleton_IOVRSkeletonDataProvider_GetSkeletonType();
@@ -168,6 +171,8 @@ void FingerSaber::_InitializeOculusHands()
     leftHandTrackingGo->SetActive(false);
     leftOVRHand = leftHandTrackingGo->AddComponent<GlobalNamespace::OVRHand *>();
     leftOVRHand->HandType = GlobalNamespace::OVRHand::Hand::HandLeft;
+    leftOVRHand->_pointerPoseRoot = handTrackingObjectsParent->get_transform();
+    leftOVRHand->m_showState = GlobalNamespace::OVRInput::InputDeviceShowState::Always;
 
     leftOVRSkeleton = leftHandTrackingGo->AddComponent<GlobalNamespace::OVRSkeleton *>();
     leftOVRSkeleton->_skeletonType = leftOVRHand->OVRSkeleton_IOVRSkeletonDataProvider_GetSkeletonType();
@@ -219,8 +224,15 @@ void FingerSaber::ChangeLeftSkeletonRendererColor(UnityEngine::Color col)
 void FingerSaber::update_LRHandIsTracked()
 {
     const bool prevEither = getEitherHandIsTracked();
-    _oculusRHandIsTracked = rightOVRHand && rightOVRHand->IsTracked && rightOVRHand->IsDataValid;
-    _oculusLHandIsTracked = leftOVRHand && leftOVRHand->IsTracked && leftOVRHand->IsDataValid;
+    auto opticalHand = [](GlobalNamespace::OVRHand* hand, bool right) {
+        if (!hand || !hand->IsTracked || !hand->IsDataValid) return false;
+        const auto node = right ? GlobalNamespace::OVRPlugin::Node::HandRight : GlobalNamespace::OVRPlugin::Node::HandLeft;
+        const auto controller = right ? GlobalNamespace::OVRPlugin::Node::ControllerRight : GlobalNamespace::OVRPlugin::Node::ControllerLeft;
+        return !GlobalNamespace::OVRPlugin::AreHandPosesGeneratedByControllerData(GlobalNamespace::OVRPlugin::Step::Render, node) &&
+               !GlobalNamespace::OVRPlugin::GetControllerIsInHand(GlobalNamespace::OVRPlugin::Step::Render, controller);
+    };
+    _oculusRHandIsTracked = opticalHand(rightOVRHand, true);
+    _oculusLHandIsTracked = opticalHand(leftOVRHand, false);
 
     static int nextDiagFrame = 0;
     static int diagSamples = 0;
@@ -231,6 +243,8 @@ void FingerSaber::update_LRHandIsTracked()
         ++diagSamples;
         const bool rTrk = rightOVRHand ? rightOVRHand->IsTracked : false;
         const bool rVal = rightOVRHand ? rightOVRHand->IsDataValid : false;
+        const bool rPpv = rightOVRHand ? rightOVRHand->get_IsPointerPoseValid() : false;
+        const int rSt   = rightOVRHand ? static_cast<int>(rightOVRHand->_handState.Status) : -1;
         const bool rP   = rightOVRHand ? rightOVRHand->GetFingerIsPinching(GlobalNamespace::OVRHand::HandFinger::Index) : false;
         const float rS  = rightOVRHand ? rightOVRHand->GetFingerPinchStrength(GlobalNamespace::OVRHand::HandFinger::Index) : 0.f;
         const bool rByC = GlobalNamespace::OVRPlugin::AreHandPosesGeneratedByControllerData(GlobalNamespace::OVRPlugin::Step::Render, GlobalNamespace::OVRPlugin::Node::HandRight);
@@ -241,6 +255,8 @@ void FingerSaber::update_LRHandIsTracked()
 
         const bool lTrk = leftOVRHand ? leftOVRHand->IsTracked : false;
         const bool lVal = leftOVRHand ? leftOVRHand->IsDataValid : false;
+        const bool lPpv = leftOVRHand ? leftOVRHand->get_IsPointerPoseValid() : false;
+        const int lSt   = leftOVRHand ? static_cast<int>(leftOVRHand->_handState.Status) : -1;
         const bool lP   = leftOVRHand ? leftOVRHand->GetFingerIsPinching(GlobalNamespace::OVRHand::HandFinger::Index) : false;
         const float lS  = leftOVRHand ? leftOVRHand->GetFingerPinchStrength(GlobalNamespace::OVRHand::HandFinger::Index) : 0.f;
         const bool lByC = GlobalNamespace::OVRPlugin::AreHandPosesGeneratedByControllerData(GlobalNamespace::OVRPlugin::Step::Render, GlobalNamespace::OVRPlugin::Node::HandLeft);
@@ -249,10 +265,11 @@ void FingerSaber::update_LRHandIsTracked()
         const int lB    = (leftOVRSkeleton && leftOVRSkeleton->_bones) ? leftOVRSkeleton->_bones->Count : -1;
         const int lT    = leftOVRSkeleton ? static_cast<int>(leftOVRSkeleton->_skeletonType) : -1;
 
-        INFO("DIAG frame={} HT={} R[trk={} val={} p={} s={:.2f} byC={} inH={} skInit={} bones={} type={}] L[trk={} val={} p={} s={:.2f} byC={} inH={} skInit={} bones={} type={}]",
+        INFO("DIAG frame={} HT={} skVer={} R[trk={} val={} ppv={} st={} p={} s={:.2f} byC={} inH={} skInit={} bones={} type={}] L[trk={} val={} ppv={} st={} p={} s={:.2f} byC={} inH={} skInit={} bones={} type={}]",
              frame, GlobalNamespace::OVRPlugin::GetHandTrackingEnabled(),
-             rTrk, rVal, rP, rS, rByC, rInH, rSkI, rB, rT,
-             lTrk, lVal, lP, lS, lByC, lInH, lSkI, lB, lT);
+             static_cast<int>(GlobalNamespace::OVRPlugin::get_HandSkeletonVersion()),
+             rTrk, rVal, rPpv, rSt, rP, rS, rByC, rInH, rSkI, rB, rT,
+             lTrk, lVal, lPpv, lSt, lP, lS, lByC, lInH, lSkI, lB, lT);
     }
 
     if (getEitherHandIsTracked() != prevEither)
