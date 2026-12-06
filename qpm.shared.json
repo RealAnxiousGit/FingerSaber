@@ -7,7 +7,7 @@
     "info": {
       "name": "FingerSaber",
       "id": "fingersaber",
-      "version": "0.3.0",
+      "version": "1.0.0",
       "url": null,
       "additionalData": {
         "overrideSoName": "libfingersaber.so",
