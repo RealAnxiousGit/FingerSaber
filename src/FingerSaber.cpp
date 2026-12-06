@@ -314,7 +314,9 @@ UnityEngine::Transform* FingerSaber::GetBoneTransform(GlobalNamespace::OVRSkelet
         bone < 0 || bone >= skeleton->_bones->Count)
         return nullptr;
     auto entry = skeleton->_bones->get_Item(bone);
-    return entry ? entry->get_Transform().ptr() : nullptr;
+    if (!entry) return nullptr;
+    auto tf = entry->get_Transform();
+    return tf ? tf.unsafe_ptr() : nullptr;
 }
 
 UnityEngine::Transform* FingerSaber::GetWristTransform(GlobalNamespace::OVRSkeleton* skeleton) {

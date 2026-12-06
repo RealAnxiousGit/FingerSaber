@@ -59,7 +59,7 @@ MAKE_HOOK_MATCH(
     }
 
     auto hands = modManager.handTrackingObjectsParent->get_transform();
-    if (hands->get_parent().ptr() == rig) return;
+    if (hands->get_parent().unsafe_ptr() == rig) return;
 
     auto pauseObject = UnityEngine::GameObject::Find("PauseController");
     if (pauseObject) modManager.pauseController = pauseObject->GetComponent<GlobalNamespace::PauseController*>();

@@ -23,7 +23,8 @@ MAKE_HOOK_MATCH(
         return;
 
     // Moving hands to the target spectation spot
-    auto tf = spectatingSpot ? spectatingSpot->get_transform().ptr() : nullptr;
+    auto tfW = spectatingSpot ? spectatingSpot->get_transform() : UnityW<UnityEngine::Transform>{};
+    UnityEngine::Transform* tf = tfW ? tfW.unsafe_ptr() : nullptr;
     if (tf && modManager.handTrackingObjectsParent)
     {
         modManager.handTrackingObjectsParent->get_transform()->set_position(tf->get_position());

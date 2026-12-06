@@ -74,10 +74,10 @@ MAKE_HOOK_MATCH(
 
     // Align the hand container to the menu tracking rig so Room Adjust does not skew PointerPose.
     if (!modManager.is_scene_GameCore && modManager.handTrackingObjectsParent) {
-        if (auto menuRig = self->get_transform()->get_parent().ptr()) {
+        if (auto menuRig = self->get_transform()->get_parent()) {
             auto hands = modManager.handTrackingObjectsParent->get_transform();
-            if (hands->get_parent().ptr() != menuRig) {
-                hands->SetParent(menuRig, false);
+            if (hands->get_parent().unsafe_ptr() != menuRig.unsafe_ptr()) {
+                hands->SetParent(menuRig.unsafe_ptr(), false);
                 hands->set_localPosition(UnityEngine::Vector3{0.f, 0.f, 0.f});
                 hands->set_localRotation(UnityEngine::Quaternion{0.f, 0.f, 0.f, 1.f});
                 hands->set_localScale(UnityEngine::Vector3{1.f, 1.f, 1.f});
@@ -95,7 +95,8 @@ MAKE_HOOK_MATCH(
 
     UnityEngine::Quaternion targ_rot;
     UnityEngine::Vector3 targ_pos;
-    auto pointerPose = hand->get_IsPointerPoseValid() ? hand->get_PointerPose().ptr() : nullptr;
+    auto pointerPoseW = hand->get_IsPointerPoseValid() ? hand->get_PointerPose() : UnityW<UnityEngine::Transform>{};
+    UnityEngine::Transform* pointerPose = pointerPoseW ? pointerPoseW.unsafe_ptr() : nullptr;
     if (pointerPose) {
         targ_pos = pointerPose->get_position();
         targ_rot = pointerPose->get_rotation();
