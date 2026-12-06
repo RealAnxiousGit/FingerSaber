@@ -1,6 +1,7 @@
 #include "FingerSaber.hpp"
 
 #include "ModConfig.hpp"
+#include "HandTrackingPolicy.hpp"
 
 #include "GlobalNamespace/OVRInput.hpp"
 #include "GlobalNamespace/OVRManager.hpp"
@@ -99,6 +100,14 @@ void FingerSaber::_Destroy_OculusHands()
     // Regardless if destroy was initiated or not, we can assure that the handTrackingObject is nullptr,
     // as HandTracking_container is created with DontDestroyOnLoad option -> If they exists they must either exists in scene.
     handTrackingObjectsParent = nullptr;
+    rightOVRHand = nullptr;
+    leftOVRHand = nullptr;
+    rightOVRSkeleton = nullptr;
+    leftOVRSkeleton = nullptr;
+    rightOVRSkeletonRenderer = nullptr;
+    leftOVRSkeletonRenderer = nullptr;
+    _oculusRHandIsTracked = _oculusLHandIsTracked = false;
+    _rHandClickRequested = _lHandClickRequested = false;
 }
 
 void FingerSaber::_InitializeOculusHands()
@@ -112,11 +121,21 @@ void FingerSaber::_InitializeOculusHands()
     }
 
     this->_Destroy_OculusHands();
+    if (!leftHandSkeletonMat || !rightHandSkeletonMat)
+        return;
+
+    // Beat Saber uses UnityXR and may not configure OVRManager's hand format; negotiate it before OVRHand starts.
+    const auto skeletonVersion = GlobalNamespace::OVRHand::get_GlobalHandSkeletonVersion();
+    const auto pluginVersion = GlobalNamespace::OVRPlugin::get_HandSkeletonVersion();
+    if (pluginVersion != skeletonVersion) {
+        const bool configured = GlobalNamespace::OVRPlugin::SetHandSkeletonVersion(skeletonVersion);
+        INFO("Hand skeleton format: native={} requested={} configured={}",
+             static_cast<int>(pluginVersion), static_cast<int>(skeletonVersion), configured);
+        if (!configured) return;
+    }
 
     handTrackingObjectsParent = UnityEngine::GameObject::New_ctor(("HandTracking_container"));
     UnityEngine::GameObject::DontDestroyOnLoad(handTrackingObjectsParent);
-
-    // ---
 
     auto rightHandAnchor = UnityEngine::GameObject::New_ctor(("rightHandAnchor"));
     rightHandAnchor->get_transform()->set_parent(handTrackingObjectsParent->get_transform());
@@ -124,27 +143,21 @@ void FingerSaber::_InitializeOculusHands()
     auto rightHandTrackingGo = UnityEngine::GameObject::New_ctor(("rightHandTracking"));
     rightHandTrackingGo->get_transform()->set_parent(rightHandAnchor->get_transform());
 
+    rightHandTrackingGo->SetActive(false);
     rightOVRHand = rightHandTrackingGo->AddComponent<GlobalNamespace::OVRHand *>();
     rightOVRHand->HandType = GlobalNamespace::OVRHand::Hand::HandRight;
 
     rightOVRSkeleton = rightHandTrackingGo->AddComponent<GlobalNamespace::OVRSkeleton *>();
-    rightOVRSkeleton->_skeletonType = GlobalNamespace::OVRSkeleton::SkeletonType::HandRight;
+    rightOVRSkeleton->_skeletonType = rightOVRHand->OVRSkeleton_IOVRSkeletonDataProvider_GetSkeletonType();
     rightOVRSkeleton->_updateRootPose = true;
-    rightOVRSkeleton->Awake();
-    rightOVRSkeleton->Initialize();
 
     this->rightOVRSkeletonRenderer = rightHandTrackingGo->AddComponent<GlobalNamespace::OVRSkeletonRenderer *>();
-    if (rightHandSkeletonMat)
-    {
-        rightHandSkeletonMat->SetColor("_Color", defaultRightColor);
-        rightOVRSkeletonRenderer->_skeletonMaterial = rightHandSkeletonMat;
-        rightOVRSkeletonRenderer->_systemGestureMaterial = rightHandSkeletonMat;
-    }
-    rightOVRSkeletonRenderer->Initialize();
+    rightHandSkeletonMat->SetColor("_Color", defaultRightColor);
+    rightOVRSkeletonRenderer->_skeletonMaterial = rightHandSkeletonMat;
+    rightOVRSkeletonRenderer->_systemGestureMaterial = rightHandSkeletonMat;
+    rightHandTrackingGo->SetActive(true);
 
     INFO("Right Handtracking stuff initialized");
-
-    // ---
 
     UnityEngine::GameObject *leftHandAnchor = UnityEngine::GameObject::New_ctor(("leftHandAnchor"));
     leftHandAnchor->get_transform()->set_parent(handTrackingObjectsParent->get_transform());
@@ -152,25 +165,23 @@ void FingerSaber::_InitializeOculusHands()
     auto leftHandTrackingGo = UnityEngine::GameObject::New_ctor(("leftHandTracking"));
     leftHandTrackingGo->get_transform()->set_parent(leftHandAnchor->get_transform());
 
+    leftHandTrackingGo->SetActive(false);
     leftOVRHand = leftHandTrackingGo->AddComponent<GlobalNamespace::OVRHand *>();
     leftOVRHand->HandType = GlobalNamespace::OVRHand::Hand::HandLeft;
 
     leftOVRSkeleton = leftHandTrackingGo->AddComponent<GlobalNamespace::OVRSkeleton *>();
-    leftOVRSkeleton->_skeletonType = GlobalNamespace::OVRSkeleton::SkeletonType::HandLeft;
+    leftOVRSkeleton->_skeletonType = leftOVRHand->OVRSkeleton_IOVRSkeletonDataProvider_GetSkeletonType();
     leftOVRSkeleton->_updateRootPose = true;
-    leftOVRSkeleton->Awake();
-    leftOVRSkeleton->Initialize();
 
     this->leftOVRSkeletonRenderer = leftHandTrackingGo->AddComponent<GlobalNamespace::OVRSkeletonRenderer *>();
-    if (leftHandSkeletonMat)
-    {
-        leftHandSkeletonMat->SetColor(("_Color"), defaultLeftColor);
-        leftOVRSkeletonRenderer->_skeletonMaterial = leftHandSkeletonMat;
-        leftOVRSkeletonRenderer->_systemGestureMaterial = leftHandSkeletonMat;
-    }
-    leftOVRSkeletonRenderer->Initialize();
+    leftHandSkeletonMat->SetColor(("_Color"), defaultLeftColor);
+    leftOVRSkeletonRenderer->_skeletonMaterial = leftHandSkeletonMat;
+    leftOVRSkeletonRenderer->_systemGestureMaterial = leftHandSkeletonMat;
+    leftHandTrackingGo->SetActive(true);
 
+    update_LRTargetBone();
     INFO("Left Handtracking stuff initialized");
+    INFO("OVRPlugin::GetHandTrackingEnabled() = {}", GlobalNamespace::OVRPlugin::GetHandTrackingEnabled());
 }
 
 void FingerSaber::createNewSkeletonMaterials()
@@ -180,11 +191,18 @@ void FingerSaber::createNewSkeletonMaterials()
                                                                                                { return e && e->get_name() == "Custom/SimpleLit"; });
     if (!simpleLit)
     {
-        WARNING("SimpleLit shader not found");
+        INFO("SimpleLit shader not loaded yet; deferring hand initialization");
         return;
     }
     leftHandSkeletonMat = UnityEngine::Material::New_ctor(simpleLit);
     rightHandSkeletonMat = UnityEngine::Material::New_ctor(simpleLit);
+
+    // Keep SimpleLit bones visible in dark maps with zero bloom alpha.
+    for (auto material : {leftHandSkeletonMat, rightHandSkeletonMat}) {
+        material->SetFloat("_AmbientMultiplier", 0.f);
+        material->SetFloat("_AmbientMinimalValue", 1.f);
+        material->SetFloat("_Metallic", 0.f);
+    }
 }
 
 void FingerSaber::ChangeRightSkeletonRendererColor(UnityEngine::Color col)
@@ -200,17 +218,28 @@ void FingerSaber::ChangeLeftSkeletonRendererColor(UnityEngine::Color col)
 
 void FingerSaber::update_LRHandIsTracked()
 {
-    _oculusRHandIsTracked = rightOVRHand ? rightOVRHand->IsTracked : false;
-    _oculusLHandIsTracked = leftOVRHand ? leftOVRHand->IsTracked : false;
+    auto opticalHand = [](GlobalNamespace::OVRHand* hand, bool right) {
+        if (!hand || !hand->IsTracked || !hand->IsDataValid) return false;
+        const auto node = right ? GlobalNamespace::OVRPlugin::Node::HandRight : GlobalNamespace::OVRPlugin::Node::HandLeft;
+        const auto controller = right ? GlobalNamespace::OVRPlugin::Node::ControllerRight : GlobalNamespace::OVRPlugin::Node::ControllerLeft;
+        return !GlobalNamespace::OVRPlugin::AreHandPosesGeneratedByControllerData(GlobalNamespace::OVRPlugin::Step::Render, node) &&
+               !GlobalNamespace::OVRPlugin::GetControllerIsInHand(GlobalNamespace::OVRPlugin::Step::Render, controller);
+    };
+    const bool prevEither = getEitherHandIsTracked();
+    _oculusRHandIsTracked = opticalHand(rightOVRHand, true);
+    _oculusLHandIsTracked = opticalHand(leftOVRHand, false);
+    if (getEitherHandIsTracked() != prevEither)
+    {
+        INFO("Hand tracking state changed: L={} R={} (OVRPlugin enabled={})",
+             _oculusLHandIsTracked, _oculusRHandIsTracked, GlobalNamespace::OVRPlugin::GetHandTrackingEnabled());
+    }
 }
 void FingerSaber::update_LRHandClickRequested()
 {
-    bool rPinch = rightOVRHand && rightOVRHand->GetFingerIsPinching(GlobalNamespace::OVRHand::HandFinger::Index);
-    bool lPinch = leftOVRHand && leftOVRHand->GetFingerIsPinching(GlobalNamespace::OVRHand::HandFinger::Index);
-    _rHandClickRequested = _oculusRHandIsTracked &&
-        (rPinch || GlobalNamespace::OVRInput::Get(GlobalNamespace::OVRInput::Button::One, GlobalNamespace::OVRInput::Controller::RHand));
-    _lHandClickRequested = _oculusLHandIsTracked &&
-        (lPinch || GlobalNamespace::OVRInput::Get(GlobalNamespace::OVRInput::Button::One, GlobalNamespace::OVRInput::Controller::LHand));
+    _rHandClickRequested = _oculusRHandIsTracked && rightOVRHand &&
+        rightOVRHand->GetFingerIsPinching(GlobalNamespace::OVRHand::HandFinger::Index);
+    _lHandClickRequested = _oculusLHandIsTracked && leftOVRHand &&
+        leftOVRHand->GetFingerIsPinching(GlobalNamespace::OVRHand::HandFinger::Index);
 }
 
 void FingerSaber::disable_skeletonRender_lines(GlobalNamespace::OVRSkeletonRenderer *skeletonRenderer)
@@ -226,74 +255,42 @@ void FingerSaber::disable_skeletonRender_lines(GlobalNamespace::OVRSkeletonRende
     }
 }
 
-void FingerSaber::pollHandTrackingFrame()
-{
-    int frame = UnityEngine::Time::get_frameCount();
-    if (frame == lastInputUpdateFrame)
-        return;
-    lastInputUpdateFrame = frame;
-
-    if (!GlobalNamespace::OVRManager::get_instance())
-    {
-        GlobalNamespace::OVRInput::Update();
+namespace {
+    bool IsOpenXR(GlobalNamespace::OVRSkeleton* skeleton) {
+        return skeleton &&
+            (skeleton->_skeletonType == GlobalNamespace::OVRSkeleton::SkeletonType::XRHandLeft ||
+             skeleton->_skeletonType == GlobalNamespace::OVRSkeleton::SkeletonType::XRHandRight);
     }
+}
 
-    update_LRHandIsTracked();
-    update_LRHandClickRequested();
+UnityEngine::Transform* FingerSaber::GetBoneTransform(GlobalNamespace::OVRSkeleton* skeleton, int bone) {
+    if (!skeleton || !skeleton->IsInitialized || !skeleton->_bones ||
+        bone < 0 || bone >= skeleton->_bones->Count)
+        return nullptr;
+    auto entry = skeleton->_bones->get_Item(bone);
+    return entry ? entry->get_Transform().ptr() : nullptr;
+}
 
-    bool isEitherHandTracked = getEitherHandIsTracked();
+UnityEngine::Transform* FingerSaber::GetWristTransform(GlobalNamespace::OVRSkeleton* skeleton) {
+    return GetBoneTransform(skeleton, FingerSaberTracking::WristBone(IsOpenXR(skeleton)));
+}
 
-    if (pauseController != nullptr &&
-        !isEitherHandTracked &&
-        !is_GamePaused &&
-        is_scene_GameCore &&
-        getModConfig().AutoPause.GetValue())
-    {
-        pauseController->Pause();
-    }
-
-    handPreviouslyTracked = isEitherHandTracked;
-    if (!isEitherHandTracked)
-    {
-        prevStartGesturePressed = false;
-        return;
-    }
-
-    if (is_scene_GameCore)
-    {
-        auto getButton = static_cast<bool (*)(GlobalNamespace::OVRInput::Button, GlobalNamespace::OVRInput::Controller)>(&GlobalNamespace::OVRInput::Get);
-        bool startPressed = getButton(GlobalNamespace::OVRInput::Button::Start, GlobalNamespace::OVRInput::Controller::Hands);
-        if (startPressed && !prevStartGesturePressed && pauseController)
-        {
-            if (is_GamePaused)
-                pauseController->Resume();
-            else
-                pauseController->Pause();
-        }
-        prevStartGesturePressed = startPressed;
-    }
-    else
-    {
-        prevStartGesturePressed = false;
-    }
+UnityEngine::Quaternion FingerSaber::GetSaberRotation(GlobalNamespace::OVRSkeleton* skeleton, UnityEngine::Transform* bone) {
+    // OpenXR joints already point along Unity forward; legacy OVR joints use mirrored X-forward.
+    const auto rotation = bone->get_rotation();
+    if (IsOpenXR(skeleton)) return rotation;
+    const bool left = skeleton->_skeletonType == GlobalNamespace::OVRSkeleton::SkeletonType::HandLeft;
+    return UnityEngine::Quaternion::op_Multiply(rotation, UnityEngine::Quaternion::Euler(left ? 180.f : 0.f, 90.f, 0.f));
 }
 
 void FingerSaber::update_LRTargetBone()
 {
-    /** -----  https://developer.oculus.com/documentation/unity/unity-handtracking/  -----
-     * Hand_ThumbTip    = Hand_Start + Hand_MaxSkinnable + 0 // tip of the thumb
-     * Hand_IndexTip    = Hand_Start + Hand_MaxSkinnable + 1 // tip of the index finger
-     * Hand_MiddleTip   = Hand_Start + Hand_MaxSkinnable + 2 // tip of the middle finger
-     * Hand_RingTip     = Hand_Start + Hand_MaxSkinnable + 3 // tip of the ring finger
-     * Hand_PinkyTip    = Hand_Start + Hand_MaxSkinnable + 4 // tip of the pinky
-     * */
-    int tipStart = (int)GlobalNamespace::OVRSkeleton::BoneId::Hand_Start + (int)GlobalNamespace::OVRSkeleton::BoneId::Hand_MaxSkinnable;
-
-    this->leftTargetBone = tipStart + (getModConfig().LeftHandTargetIdx.GetValue() % 5);
-    this->rightTargetBone = tipStart + (getModConfig().RightHandTargetIdx.GetValue() % 5);
-
-    leftHand_isTargetHandRight = getModConfig().LeftHandTargetIdx.GetValue() >= 5;
-    rightHand_isTargetHandLeft = getModConfig().RightHandTargetIdx.GetValue() >= 5;
+    const int leftTarget = FingerSaberTracking::SanitizeTarget(getModConfig().LeftHandTargetIdx.GetValue());
+    const int rightTarget = FingerSaberTracking::SanitizeTarget(getModConfig().RightHandTargetIdx.GetValue());
+    leftHand_isTargetHandRight = leftTarget >= 5;
+    rightHand_isTargetHandLeft = rightTarget >= 5;
+    leftTargetBone = FingerSaberTracking::TipBone(leftTarget, IsOpenXR(leftHand_isTargetHandRight ? rightOVRSkeleton : leftOVRSkeleton));
+    rightTargetBone = FingerSaberTracking::TipBone(rightTarget, IsOpenXR(rightHand_isTargetHandLeft ? leftOVRSkeleton : rightOVRSkeleton));
 }
 
 

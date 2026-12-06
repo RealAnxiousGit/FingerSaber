@@ -20,6 +20,7 @@ extern "C" __attribute__((visibility("default"))) void setup(CModInfo* info) noe
 
 // Called later on in the game loading - a good time to install function hooks
 extern "C" __attribute__((visibility("default"))) void late_load() noexcept {
+    i2c::functions::initialize();
     BSML::Init();
 
     INFO("Installing hooks...");

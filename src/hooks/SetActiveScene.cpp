@@ -55,7 +55,6 @@ MAKE_HOOK_MATCH(
     modManager.mp_spectatorController = nullptr;
     modManager.vrcontroller_r = nullptr;
     modManager.vrcontroller_l = nullptr;
-    modManager.handInitCount = 0;
     if(ret == true){
         INFO("New scene name: {}", sceneName_str);
 
